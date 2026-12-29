@@ -32,7 +32,17 @@ const FEE_TYPES=[['ماهانه','میاشتنی'],['کتاب','کتاب'],['ت�
 const FIELDS={st:[['name','text'],['father','text'],['cls','text'],['phone','tel']],te:[['name','text'],['father','text'],['job','text'],['phone','tel'],['salary','number'],['start','date'],['end','date']]};
 let lang=0,section='home',db={classes:[],promotions:[],st:[],te:[],fee:[],sal:[],exp:[],ex:[],bk:[],attendance:{st:{},te:{}},settings:{},paidSalary:[]};
 try{const old=JSON.parse(localStorage.getItem('maktab_pro')||'null');if(old)db={...db,...old,attendance:{st:{},te:{},...(old.attendance||{})},settings:{...(old.settings||{}),...(old.settings||{})}}}catch(e){}
-db.classes??=[];db.promotions??=[];db.paidSalary??=[];for(const c of [...new Set((db.st||[]).map(x=>x.cls).filter(Boolean))])if(!db.classes.some(x=>x.name===c))db.classes.push({id:'legacy-'+c,name:c});
+db.classes??=[];db.promotions??=[];db.paidSalary??=[];
+
+// صنف‌های پیش‌فرض: آمادگی و صنف‌های اول تا دوازدهم.
+// اگر صنفی از قبل وجود داشته باشد، دوباره ساخته نمی‌شود و اطلاعات قبلی حفظ می‌گردد.
+const DEFAULT_CLASSES=['آمادگی','صنف اول','صنف دوم','صنف سوم','صنف چهارم','صنف پنجم','صنف ششم','صنف هفتم','صنف هشتم','صنف نهم','صنف دهم','صنف یازدهم','صنف دوازدهم'];
+DEFAULT_CLASSES.forEach((name,index)=>{
+  if(!db.classes.some(c=>String(c.name).trim()===name)){
+    db.classes.push({id:'default-class-'+(index+1),name});
+  }
+});
+for(const c of [...new Set((db.st||[]).map(x=>x.cls).filter(Boolean))])if(!db.classes.some(x=>x.name===c))db.classes.push({id:'legacy-'+c,name:c});
 const $=id=>document.getElementById(id), tr=k=>(TXT[k]||[k,k])[lang], today=()=>{let d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}, esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), money=n=>(Number(n)||0).toLocaleString('en-US');
 function persist(){try{localStorage.setItem('maktab_pro',JSON.stringify(db))}catch(e){notify('ذخیره انجام نشد؛ لطفاً پشتیبان بگیرید')}}
 function notify(s){$('toast').textContent=s;setTimeout(()=>$('toast').textContent='',3000)}
@@ -90,6 +100,7 @@ if(a==='printSalary'){let x=db.sal.find(x=>String(x.id)===id);printSalary(x)}
 document.addEventListener('submit',e=>{e.preventDefault();let f=e.target;if(f.id==='classForm'){let v=Object.fromEntries(new FormData(f));if(db.classes.some(c=>c.name.trim()===v.name.trim())){notify('این صنف قبلاً ثبت شده است');return}db.classes.push({id:Date.now(),name:v.name.trim()});persist();render();notify('صنف ثبت شد');return}if(f.id==='promotionForm'){let v=Object.fromEntries(new FormData(f));if(v.from===v.to){notify('صنف مبدأ و مقصد یکسان است');return}let list=db.st.filter(x=>x.cls===v.from);list.forEach(x=>x.cls=v.to);db.promotions??=[];db.promotions.push({id:Date.now(),from:v.from,to:v.to,year:v.year,count:list.length,date:today()});persist();render();notify('ارتقای شاگردان انجام شد');return}if(f.id==='entryForm'){let g=f.dataset.group,r=Object.fromEntries(new FormData(f));r.id=Date.now();db[g].push(r);persist();render();notify('ثبت شد')}else if(f.id==='settingsForm'){Object.assign(db.settings,Object.fromEntries(new FormData(f)));persist();render();notify('تنظیمات ذخیره شد')}else if(f.id==='salaryForm'){let v=Object.fromEntries(new FormData(f)),teacher=db.te.find(x=>String(x.id)===v.teacher);if(!teacher||!v.from||!v.to||v.from>v.to||!Number(teacher.salary)){notify('مشخصات استاد، معاش و تاریخ‌ها را بررسی کنید');return}let fraction=monthlyDays(v.from,v.to),earned=Math.round(Number(teacher.salary)*fraction),already=db.paidSalary.filter(p=>String(p.teacher)===String(teacher.id)&&p.date>=v.from&&p.date<=v.to).reduce((s,p)=>s+Number(p.amount||0),0);let days=Math.round((new Date(v.to+'T12:00')-new Date(v.from+'T12:00'))/86400000)+1;let bill={id:Date.now(),teacher:teacher.id,from:v.from,to:v.to,days,earned,already,final:earned-already};db.sal.push(bill);persist();render();printSalary(bill)}});
 function printSalary(x){let teacher=db.te.find(t=>String(t.id)===String(x.teacher));printSheet(`<h1>${esc(db.settings.school||'مکتب')}</h1><h2>بل معاش استاد</h2>${table(['عنوان','معلومات'],[['نام استاد',esc(teacher?.name)],['مضمون / وظیفه',esc(teacher?.job)],['معاش ماهانه',money(teacher?.salary)],['تاریخ شروع محاسبه',x.from],['آخرین روز کاری',x.to],['تعداد روزهای تقویمی',x.days],['معاش قابل پرداخت',money(x.earned)],['پرداخت قبلی در این دوره',money(x.already)],['باقی‌مانده قابل پرداخت',money(x.final)]])}<p>این بل بر اساس معاش ماهانه و تعداد روزهای هر ماه شمسی محاسبه شده است.</p><div class="sign"><span>امضای استاد: __________</span><span>امضای مدیریت: __________</span></div><p>${esc(db.settings.address||'')} | ${esc(db.settings.managementPhone||'')}</p>`)}
 document.addEventListener('change',e=>{let x=e.target;if(x.id==='attDate'){window.attDate=x.value;render()}if(x.id==='attMonth'){window.attMonth=x.value;render()}if(x.dataset.attGroup){let g=x.dataset.attGroup,d=x.dataset.attDate,id=x.dataset.attId;db.attendance[g][d]??={};if(x.value)db.attendance[g][d][id]=x.value;else delete db.attendance[g][d][id];persist()}if(x.id==='restoreFile'&&x.files[0])x.files[0].text().then(s=>{try{let n=JSON.parse(s);if(!n.st||!n.te||!n.attendance)throw Error();db={...db,...n};persist();render();notify('اطلاعات بازیابی شد')}catch(err){notify('فایل پشتیبان معتبر نیست')}})});
+persist();
 render();
 </script>
 </body></html>
